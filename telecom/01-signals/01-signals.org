@@ -1,0 +1,356 @@
+#+TITLE: Telecommunications Theory — UFG EMC 2026.1
+#+AUTHOR: Marcos Valerio de Carvalho Cardoso Junior
+#+PROPERTY: header-args:python :session telecom :results output :exports both
+
+*Topics covered:* Signal energy · Signal power · Signal operations
+
+* Setup
+
+#+begin_src python
+import sys
+from pathlib import Path
+
+_here = Path().resolve()
+_root = _here.parent
+
+sys.path.insert(0, str(_root))
+sys.path.insert(0, str(_here))
+
+import matplotlib
+matplotlib.use('Agg')
+
+import sympy as sp
+import numpy as np
+import warnings
+warnings.filterwarnings('ignore')
+
+from utils import Signal, plot_signals, plot_energy, plot_power
+
+sp.init_printing(use_unicode=True)
+print("Libraries loaded.")
+#+end_src
+
+#+RESULTS:
+: Libraries loaded.
+
+
+* 1. Signal Energy
+
+The energy of a real signal $g(t)$ is defined as:
+
+$$E_g = \int_{-\infty}^{+\infty} g^2(t)\,dt$$
+
+Each example below computes it *symbolically* (SymPy) and *numerically*
+(SciPy =quad=), then cross-checks both results.
+
+** Example 1 — Energy dissipated in a resistor
+
+Current through a resistor decaying exponentially:
+$$x(t) = I_0\,e^{-at}, \quad t \geq 0$$
+
+Instantaneous power is $p(t) = \dfrac{x^2(t)}{R}$, so we define:
+$$g(t) = \frac{x(t)}{\sqrt{R}} = \frac{I_0\,e^{-at}}{\sqrt{R}}$$
+
+Expected result: $E_g = \dfrac{I_0^2}{2aR}$
+
+#+begin_src python
+t, R, a, I0 = sp.symbols('t R a I_0', positive=True)
+
+g = Signal(
+    I0 * sp.exp(-a * t) / sp.sqrt(R),
+    label=r"$I_0 e^{-at}/\sqrt{R}$",
+    subs={I0: 1, a: 1, R: 1},
+)
+
+E_sym, E_num = g.energy(limits=(0, sp.oo))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+Signal    g(t)  = I_0*exp(-a*t)/sqrt(R)
+Integrand g²(t) = I_0**2*exp(-2*a*t)/R
+
+         2
+       I₀
+E_g = ─────
+      2⋅R⋅a
+  Numerical energy of $I_0 e^{-at}/\sqrt{R}$:
+  E_g  = 0.500000
+  Error ≈ 7.74e-11
+
+Comparison:
+  Symbolic : 0.500000
+  Numerical: 0.500000
+  Diff     : 5.55e-17
+#+end_example
+
+#+begin_src python :results file
+g.plot_energy(0, 5, E_num, savefig="energy-resistor.png")
+print("energy-resistor.png")
+#+end_src
+
+#+RESULTS:
+[[file:energy-resistor.png]]
+
+** Example 2 — Piecewise signal
+
+$$g(t) = \begin{cases}
+    2               & -1 \leq t \leq 0 \\
+    2e^{-t/2}       & t > 0 \\
+    0               & \text{otherwise}
+\end{cases}$$
+
+Expected result: $E_g = 4 + 4 = 8$
+
+#+begin_src python
+t = sp.Symbol('t', real=True)
+
+g = Signal(
+    sp.Piecewise(
+        (2,                              (t >= -1) & (t <= 0)),
+        (2 * sp.exp(-sp.Rational(1,2) * t), t > 0),
+        (0, True),
+    ),
+    label="piecewise g(t)",
+)
+
+E_sym, E_num = g.energy(limits=(-sp.oo, sp.oo))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+Signal    g(t)  = Piecewise((2, (t >= -1) & (t <= 0)), (2*exp(-t/2), t > 0), (0, True))
+Integrand g²(t) = Piecewise((4, (t >= -1) & (t <= 0)), (4*exp(-t), t > 0), (0, True))
+
+E_g = 8
+  Numerical energy of piecewise g(t):
+  E_g  = 8.000000
+  Error ≈ 3.97e-10
+
+Comparison:
+  Symbolic : 8.000000
+  Numerical: 8.000000
+  Diff     : 0.00e+00
+#+end_example
+
+#+begin_src python :results file
+g.plot_energy(-2, 6, E_num, savefig="energy-piecewise.png")
+print("energy-piecewise.png")
+#+end_src
+
+#+RESULTS:
+[[file:energy-piecewise.png]]
+
+
+* 2. Signal Power
+
+The power of a real signal $g(t)$ is defined as:
+
+$$P_g = \lim_{T \to \infty} \frac{1}{2T} \int_{-T}^{T} g^2(t)\,dt$$
+
+For *periodic* signals with period $T_0$ this simplifies to:
+
+$$P_g = \frac{1}{T_0} \int_0^{T_0} g^2(t)\,dt$$
+
+| Signal type   | Energy $E_g$ | Power $P_g$ |
+|---------------+--------------+-------------|
+| Energy signal | finite       | 0           |
+| Power signal  | \infty       | finite      |
+| Neither       | \infty       | \infty      |
+
+** Example 1 — Sinusoidal (periodic)
+
+$$g(t) = A\cos(\omega_0 t), \quad T_0 = \frac{2\pi}{\omega_0}$$
+
+Expected result: $P_g = \dfrac{A^2}{2}$
+
+#+begin_src python
+t, A, w0 = sp.symbols('t A omega_0', positive=True)
+
+g = Signal(
+    A * sp.cos(w0 * t),
+    label=r"$A\cos(\omega_0 t)$",
+    subs={A: 2, w0: 2 * sp.pi},
+)
+
+P_sym, P_num = g.power(period=2 * sp.pi / w0)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+Signal    g(t)  = A*cos(omega_0*t)
+Integrand g²(t) = A**2*cos(omega_0*t)**2
+
+Periodic signal — period T₀ = 2*pi/omega_0
+       2
+      A
+P_g = ──
+      2
+  Periodic signal — period T₀ = 1.0
+  Numerical power of $A\cos(\omega_0 t)$:
+  P_g  = 2.000000
+  Error ≈ 1.47e-09
+
+Comparison:
+  Symbolic : 2.000000
+  Numerical: 2.000000
+  Diff     : 0.00e+00
+#+end_example
+
+
+#+begin_src python :results file
+T0_num = float((2 * sp.pi / w0).subs({w0: 2 * sp.pi}))
+g.plot_power(0, T0_num, P_num, savefig="power-cosine.png")
+print("power-cosine.png")
+#+end_src
+
+#+RESULTS:
+[[file:power-cosine.png]]
+
+
+** Example 2 — DC (constant)
+
+$$g(t) = C$$
+
+Expected result: $P_g = C^2$
+
+#+begin_src python
+t, C = sp.symbols('t C', real=True)
+
+g = Signal(
+    C + 0 * t,          # zero term forces SymPy to keep t as the variable
+    label="C (DC)",
+    subs={C: 3},         # P = 3² = 9
+)
+
+P_sym, P_num = g.power()
+#+end_src
+
+#+RESULTS:
+#+begin_example
+Signal    g(t)  = C
+Integrand g²(t) = C**2
+
+P_g = ∞
+  Numerical power of C (DC):
+  P_g  = 9.000000
+  Error ≈ 9.99e-14
+
+Comparison:
+  Symbolic : inf
+  Numerical: 9.000000
+  Diff     : inf
+#+end_example
+
+
+#+begin_src python :results file
+g.plot_power(-2, 2, P_num, savefig="power-dc.png")
+print("power-dc.png")
+#+end_src
+
+#+RESULTS:
+[[file:power-dc.png]]
+
+
+* 3. Signal Operations
+
+The =Signal= class supports common operations that return new =Signal= instances:
+
+| Method          | Operation       | Example           |
+|-----------------+-----------------+-------------------|
+| =g.shift(t0)=     | $g(t-t_0)$      | delay by $t_0$    |
+| =g.time_scale(a)= | $g(at)$         | compress / expand |
+| =g.reverse()=     | $g(-t)$         | fold in time      |
+| =g1 + g2=         | $g_1(t)+g_2(t)$ | superposition     |
+| =c * g=           | $c\cdot g(t)$   | amplitude scaling |
+
+** 3.1 Visualising basic signals
+
+#+begin_src python :results file
+g_pulse = Signal(
+    lambda t: 2.0 if -1 <= t <= 0 else (2 * np.exp(-t / 2) if t > 0 else 0.0),
+    label="pulse + exponential",
+)
+g_gauss = Signal(lambda t: np.exp(-t ** 2), label="Gaussian")
+g_sin   = Signal(
+    lambda t: np.sin(np.pi * t) if 0 <= t <= 1 else 0.0,
+    label="windowed sine",
+)
+g_cos   = Signal(lambda t: np.cos(np.pi / 3 * t), label="cosine")
+
+plot_signals([
+    g_pulse.to_plot_dict(-2,  6),
+    g_gauss.to_plot_dict(-3,  3),
+    g_sin.to_plot_dict(  -0.5, 1.5),
+    g_cos.to_plot_dict(  -5,  5),
+], savefig="basic-signals.png")
+print("basic-signals.png")
+#+end_src
+
+#+RESULTS:
+[[file:basic-signals.png]]
+
+
+** 3.2 Time shift
+
+Shifting $g(t)$ by $t_0 = \pi/3$ to the right produces $g(t - t_0)$.
+
+#+begin_src python :results file
+t_shift = np.pi / 3
+g_orig    = Signal(lambda t: np.cos(np.pi / 2 * t), label="g(t) — cosine")
+g_shifted = g_orig.shift(t_shift, label=f"g(t − π/3) — shifted cosine")
+
+plot_signals([
+    g_orig.to_plot_dict(   0, np.pi * 5),
+    g_shifted.to_plot_dict(0, np.pi * 5),
+], savefig="time-shift.png")
+print("time-shift.png")
+#+end_src
+
+#+RESULTS:
+[[file:time-shift.png]]
+
+
+** 3.3 Time scaling and reversal
+
+#+begin_src python :results file
+g_base       = Signal(lambda t: np.exp(-t) * (t >= 0), label="g(t)")
+g_compressed = g_base.time_scale(2,   label="g(2t) — compressed")
+g_expanded   = g_base.time_scale(0.5, label="g(t/2) — expanded")
+g_reversed   = g_base.reverse(        label="g(−t) — reversed")
+
+plot_signals([
+    g_base.to_plot_dict(      -1, 6),
+    g_compressed.to_plot_dict(-1, 6),
+    g_expanded.to_plot_dict(  -1, 6),
+    g_reversed.to_plot_dict(  -6, 1),
+], savefig="scaling-reversal.png")
+print("scaling-reversal.png")
+#+end_src
+
+#+RESULTS:
+[[file:scaling-reversal.png]]
+
+
+** 3.4 Signal arithmetic
+
+Signals can be added and scaled just like numbers.
+
+#+begin_src python :results file
+g1 = Signal(lambda t: np.sin(2 * np.pi * t),        label="sin(2πt)")
+g2 = Signal(lambda t: 0.5 * np.sin(6 * np.pi * t),  label="0.5·sin(6πt)")
+
+g_sum = g1 + g2
+g_amp = 2 * g1
+
+plot_signals([
+    g1.to_plot_dict(   0, 2),
+    g2.to_plot_dict(   0, 2),
+    g_sum.to_plot_dict(0, 2),
+    g_amp.to_plot_dict(0, 2),
+], savefig="signal-arithmetic.png")
+print("signal-arithmetic.png")
+#+end_src
+
+#+RESULTS:
+[[file:signal-arithmetic.png]]
